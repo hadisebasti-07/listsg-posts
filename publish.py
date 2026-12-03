@@ -14,6 +14,7 @@ Usage:
 Env: IG_ACCESS_TOKEN, MEDIA_BASE (public URL of this repo's Pages site).
 Each queue/<item>/ holds 01..NN media (.jpg/.mp4), caption.txt and post.json.
 A single .mp4 posts as a Reel; 2-10 files post as a carousel.
+post.json may set "not_before": "YYYY-MM-DD" (SGT) to hold an item until that day.
 """
 
 import json
@@ -146,11 +147,18 @@ def cmd_status() -> None:
 
 
 def next_item() -> Path | None:
+    today = datetime.now(SGT).date().isoformat()
     for item in items():
         m = meta(item)
-        if m.get("approved") and not m.get("posted_at"):
+        if m.get("approved") and not m.get("posted_at") and m.get("not_before", "") <= today:
             return item
     return None
+
+
+def scheduled() -> list[str]:
+    """Approved items waiting for their not_before date."""
+    return [f"{i.name} on {meta(i)['not_before']}" for i in items()
+            if meta(i).get("approved") and not meta(i).get("posted_at") and meta(i).get("not_before")]
 
 
 def posted_today() -> bool:
@@ -170,6 +178,9 @@ def cmd_next(dry: bool, window: bool, once: bool) -> None:
         print("Already posted today — skipping.")
         return
     item = next_item()
+    if not item and scheduled():
+        print("Nothing due today. Scheduled: " + ", ".join(scheduled()))
+        return
     if not item:
         # non-zero exit makes GitHub email the repo owner
         sys.exit("Nothing approved in the queue — no post went out.")
